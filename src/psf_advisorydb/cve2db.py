@@ -7,35 +7,26 @@ import re
 import typing
 from pathlib import Path
 
-import cvelib.cve_api
-import osv_utils
 import urllib3
 
-ADVISORIES_DIR = Path(__file__).parent.parent.parent.parent / "advisories"
-CVE_API_TOKEN = os.environ["CVE_API_TOKEN"]
-CVE_USERNAME = os.environ["CVE_USERNAME"]
-CVE_ENV = os.environ.get("CVE_ENV", "prod")
-
-HTTP = urllib3.PoolManager()
-CVE_API = cvelib.cve_api.CveApi(
-    org="PSF",
-    username=CVE_USERNAME,
-    api_key=CVE_API_TOKEN,
-    env=CVE_ENV,
-)
+from . import cveutil, osv_utils
 
 
-def main():
-    for cve_id, cve_record in published_cpython_cves():
+def main(cve_api: "cvelib.cve_api.CveApi | None" = None):
+    if cve_api is None:
+        cve_api = cveutil.client_from_env()
+    for cve_id, cve_record in published_cpython_cves(cve_api):
         update_osv_from_cve(cve_id, cve_record)
 
 
-def published_cpython_cves() -> typing.Iterable[tuple[str, dict[str, typing.Any]]]:
+def published_cpython_cves(
+    cve_api: "cvelib.cve_api.CveApi",
+) -> typing.Iterable[tuple[str, dict[str, typing.Any]]]:
     """Iterate over the list of published CVEs for CPython"""
 
-    for cve_ref in CVE_API.list_cves(state="PUBLISHED"):
+    for cve_ref in cve_api.list_cves(state="PUBLISHED"):
         cve_id = cve_ref["cve_id"]
-        cve_record = CVE_API.show_cve_record(cve_id)
+        cve_record = cve_api.show_cve_record(cve_id)
 
         # Skip non-CPython CVEs
         if not any(
@@ -63,7 +54,9 @@ def update_osv_from_cve(cve_id: str, cve_record: dict[str, typing.Any]) -> None:
 
     # Otherwise we can load the existing OSV record
     else:
-        osv_json = json.loads((ADVISORIES_DIR / f"python/{osv_id}.json").read_text())
+        osv_json = json.loads(
+            (osv_utils.ADVISORIES_DIR / f"python/{osv_id}.json").read_text()
+        )
 
     # Keep track of the existing JSON, so we don't end up updating the file
     # with noisy formatting changes. Unfortunately some OSV tooling is opinionated about formatting.
@@ -150,7 +143,7 @@ def update_osv_from_cve(cve_id: str, cve_record: dict[str, typing.Any]) -> None:
 
     # Only update if there's data differences, not timestamp differences.
     if without_timestamps(existing_osv_json) != without_timestamps(osv_json):
-        with (ADVISORIES_DIR / f"python/{osv_id}.json").open("w") as f:
+        with (osv_utils.ADVISORIES_DIR / f"python/{osv_id}.json").open("w") as f:
             f.truncate()
             f.write(json.dumps(osv_json, indent=2))
 
