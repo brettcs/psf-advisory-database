@@ -6,7 +6,7 @@ import pytest
 
 from psf_advisorydb import cpython2cve
 
-from .fakecve import FakeCveApi
+from .fakecve import FakeCveApi, JSONObject
 from .fakegh import FakeGHRepo, FakeGithub
 
 CPYTHON_URL = "https://github.com/python/cpython"
@@ -44,6 +44,25 @@ def cve_2026_9669():
     return cve_api, gh_api
 
 
+def set_affected_versions(
+    cve_record: JSONObject, less_than: str, version: str = "0"
+) -> None:
+    """Helper to reset the affected version range in a CVE record
+
+    The intended use is to set a single, simple version range like we
+    usually use in CVEs before the cron works on them.
+    """
+    for tool in cve_record["containers"]["cna"]["affected"]:
+        tool["versions"] = [
+            {
+                "lessThan": less_than,
+                "status": "affected",
+                "version": version,
+                "versionType": "python",
+            },
+        ]
+
+
 def test_cve_unchanged(cve_2026_9669):
     cve_api, gh_api = cve_2026_9669
     expected = cve_api.show_cve_record("CVE-2026-9669")
@@ -56,15 +75,7 @@ def test_cve_unchanged(cve_2026_9669):
 def test_cve_ranges_set(cve_2026_9669):
     cve_api, gh_api = cve_2026_9669
     expected = cve_api.show_cve_record("CVE-2026-9669")
-    for tool in cve_api._records["CVE-2026-9669"]["containers"]["cna"]["affected"]:
-        tool["versions"] = [
-            {
-                "lessThan": "3.15.0",
-                "status": "affected",
-                "version": "0",
-                "versionType": "python",
-            },
-        ]
+    set_affected_versions(cve_api._records["CVE-2026-9669"], "3.15.0")
 
     cpython2cve.main(cve_api, gh_api)
 
