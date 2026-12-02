@@ -1,8 +1,10 @@
 import copy
+import itertools
 import os
 import subprocess
 
 import pytest
+from packaging.version import Version
 
 from psf_advisorydb import cpython2cve
 
@@ -28,6 +30,89 @@ def cpython_repo(pytestconfig, tmp_path_factory):
     os.environ["CPYTHON_REPO"] = str(repo_path)
 
 
+@pytest.mark.parametrize(
+    "start_v,exp_v",
+    [
+        ("3.10.0", "3.10.1"),
+        ("3.11.9", "3.11.10"),
+        ("3.12.0a2", "3.12.0a3"),
+        ("3.13.0b3", "3.13.0b4"),
+        ("3.14.2rc1", "3.14.2rc2"),
+    ],
+)
+def test_cpython_version_next_release(start_v, exp_v):
+    actual = cpython2cve.CPythonVersion(start_v).next_release()
+    assert actual == cpython2cve.CPythonVersion(exp_v)
+
+
+@pytest.mark.parametrize(
+    "start_v,exp_v",
+    [
+        ("3.10.0", "3.11.0"),
+        ("3.11.9", "3.12.0"),
+        ("3.12.0a2", "3.13.0"),
+        ("3.13.0b3", "3.14.0"),
+        ("3.14.2rc1", "3.15.0"),
+    ],
+)
+def test_cpython_version_next_feature_version(start_v, exp_v):
+    actual = cpython2cve.CPythonVersion(start_v).next_feature_version()
+    assert actual == cpython2cve.CPythonVersion(exp_v)
+
+
+@pytest.mark.parametrize(
+    "start_v,exp_v",
+    [
+        ("3.10.0", "3.10.0"),
+        ("3.11.9", "3.11.0"),
+        ("3.12.0a2", "3.12.0a1"),
+        ("3.9.1a1", "3.9.0"),
+        ("3.13.0b3", "3.13.0a1"),
+        ("3.13.3b1", "3.13.0"),
+        ("3.14.0rc1", "3.14.0a1"),
+        ("3.14.1rc1", "3.14.0"),
+    ],
+)
+def test_cpython_version_first_feature_version(start_v, exp_v):
+    actual = cpython2cve.CPythonVersion(start_v).first_feature_version()
+    assert actual == cpython2cve.CPythonVersion(exp_v)
+
+
+@pytest.mark.parametrize(
+    "prefix,vstr,prestr,suffix",
+    list(
+        itertools.product(
+            ["v", ""],
+            ["3", "3.0", "3.5", "3.10", "3.0.0", "3.9.9", "3.10.10", "3.11.12"],
+            ["a1", "a4", "b1", "b3", "rc1", "rc2"],
+            ["\n", ""],
+        )
+    ),
+)
+def test_cpython_version_from_git_tag(prefix, vstr, prestr, suffix):
+    expected = None if vstr.count(".") < 2 else Version(vstr + prestr)
+    actual = cpython2cve.CPythonVersion.from_git_tag(prefix + vstr + prestr + suffix)
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    "commit_ish,exp_v",
+    [
+        ("5755d0f083949ff3c5bf3a37e673e24e306b036e", "3.16.0a1"),
+        ("d3ca26983dfbccdf609f24ff5877dc3118e4702d", "3.15.0b3"),
+        ("7d9da9208fc3dc126bebca6844dfe312afc43c34", "3.14.11"),
+        ("157a5df8cb5d82b33f918a7489e72ce95ceb12b6", "3.14.6"),
+        ("619a12b2e545391dc436b3af79dda22337382a6f", "3.13.14"),
+        ("991e6cf86496718c4ef00b362d640e00cb5c85b2", "3.12.14"),
+        ("1ba6135eae75ad8413413caeeedb56ae72320636", "3.11.16"),
+        ("938ec030e90c5e53f1faac6fab1643f14e4f4a79", "3.10.21"),
+    ],
+)
+def test_cpython_version_from_git(commit_ish, exp_v):
+    actual = cpython2cve.CPythonVersion.from_git(commit_ish)
+    assert actual == cpython2cve.CPythonVersion(exp_v)
+
+
 @pytest.fixture
 def cve_2026_9669():
     repo = FakeGHRepo()
@@ -41,6 +126,17 @@ def cve_2026_9669():
     repo._add_issue(150599)
     gh_api = FakeGithub._from_repo(repo)
     cve_api = FakeCveApi._from_files("CVE-2026-9669")
+    return cve_api, gh_api
+
+
+@pytest.fixture
+def cve_2026_119170():
+    """This CVE affects a single release (CPython 3.14.10)"""
+    repo = FakeGHRepo()
+    repo._add_pr(160984, "7d9da9208fc3dc126bebca6844dfe312afc43c34")
+    repo._add_issue(160923)
+    gh_api = FakeGithub._from_repo(repo)
+    cve_api = FakeCveApi._from_files("CVE-2026-119170")
     return cve_api, gh_api
 
 
@@ -80,3 +176,24 @@ def test_cve_ranges_set(cve_2026_9669):
     cpython2cve.main(cve_api, gh_api)
 
     assert cve_api._records["CVE-2026-9669"] == expected
+
+
+@pytest.mark.parametrize("version", ["0", "3.10.0", "3.14.5"])
+def test_cve_with_single_version_set(cve_2026_119170, version):
+    cve_api, gh_api = cve_2026_119170
+    expected = cve_api.show_cve_record("CVE-2026-119170")
+    set_affected_versions(cve_api._records["CVE-2026-119170"], "3.15.0", version)
+    set_affected_versions(expected, "3.14.11", version)
+
+    cpython2cve.main(cve_api, gh_api)
+
+    assert cve_api._records["CVE-2026-119170"] == expected
+
+
+def test_cve_with_single_version_unchanged(cve_2026_119170):
+    cve_api, gh_api = cve_2026_119170
+    expected = cve_api.show_cve_record("CVE-2026-119170")
+
+    cpython2cve.main(cve_api, gh_api)
+
+    assert cve_api._records["CVE-2026-119170"] == expected

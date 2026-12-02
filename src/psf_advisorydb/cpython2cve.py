@@ -11,12 +11,15 @@ Requires the following environment variables:
 * DRY_RUN:          This value must be set to '0' for updates to persist to CVE services.
 """
 
+import copy
 import dataclasses
 import datetime
+import itertools
 import os
 import re
 import subprocess
 import typing
+from collections import abc
 
 import urllib3
 from cvelib.cve_api import CveApi
@@ -31,6 +34,94 @@ CveAffectedVersionPair: typing.TypeAlias = tuple[AffectedVersion, AffectedVersio
 CveAffectedVersionPairs: typing.TypeAlias = list[CveAffectedVersionPair]
 CveRecord: typing.TypeAlias = dict[str, typing.Any]
 GitCommitSha: typing.TypeAlias = str
+
+
+def check_git(cmd: list[str]) -> subprocess.CompletedProcess:
+    """Run a Git subprocess and get output"""
+    return subprocess.run(cmd, check=True, encoding="utf-8", stdout=subprocess.PIPE)
+
+
+class CPythonVersion(PackagingVersion):
+    """A packaging.version.Version for CPython releases
+
+    This class provides methods to do version math following the CPython
+    release process. PEP 602 talks about "feature versions" (3.X.0) and
+    "releases" (everything associated with 3.X) so these methods follow
+    that naming.
+    """
+
+    @classmethod
+    def from_git_tag(cls, tag: str) -> "CPythonVersion | None":
+        """Parse a release from a Git tag string
+
+        Returns None if the tag does not represent a single 3.X.Y release.
+        """
+        version = cls(tag.removeprefix("v").removesuffix("\n"))
+        # Don't return "branch tags" like '3.N' - we never want to use those.
+        return None if len(version.release) < 3 else version
+
+    @classmethod
+    def from_git(
+        cls, commit_ish: str, git_dir: os.PathLike | None = None
+    ) -> "CPythonVersion":
+        """Return the earliest release that includes a CPython Git commit"""
+        if git_dir is None:
+            git_dir = os.environ["CPYTHON_REPO"]
+        tag_proc = check_git(
+            ["git", "-C", str(git_dir), "tag", "--contains", commit_ish],
+        )
+        tags = tag_proc.stdout.splitlines()
+        try:
+            # Find the earliest release that includes this commit.
+            first_release = min(v for tag in tags if (v := cls.from_git_tag(tag)))
+        except ValueError:
+            # This commit hasn't been in any release yet.
+            # Find the last release and assume it will be in the next one.
+            desc_proc = check_git(
+                [
+                    "git",
+                    "-C",
+                    str(git_dir),
+                    "describe",
+                    "--tags",
+                    "--abbrev=0",
+                    "--",
+                    commit_ish,
+                ],
+            )
+            first_release = cls.from_git_tag(desc_proc.stdout).next_release()
+        return first_release
+
+    def first_feature_version(self) -> "CPythonVersion":
+        """Return the first feature version for this CPython release
+
+        If this is a 3.X.0 prerelease, return the a1 release.
+        Otherwise return the 3.X.0 release.
+        """
+        *featver, last = self.release
+        pre = ("a", 1) if self.is_prerelease and last == 0 else None
+        return self.from_parts(release=(*featver, 0), pre=pre)
+
+    def next_feature_version(self) -> "CPythonVersion":
+        """Return the next feature version of CPython after this release"""
+        v0, v1, *_ = self.release
+        return self.from_parts(release=(v0, v1 + 1, 0))
+
+    def next_release(self) -> "CPythonVersion":
+        """Return the next release of CPython after this one
+
+        Increment the last component, whether that's a prerelease or point
+        version.
+        """
+        if self.is_prerelease:
+            release = self.release
+            pre_type, pre_v = self.pre
+            pre = (pre_type, pre_v + 1)
+        else:
+            *featver, last = self.release
+            release = (*featver, last + 1)
+            pre = None
+        return self.from_parts(release=release, pre=pre)
 
 
 def get_merged_commit_shas_for_issue(
@@ -88,192 +179,57 @@ def get_merged_commit_shas_for_pr(gh_api: Github, pr_number: int) -> str | None:
     return None
 
 
-def sorted_version_tuples(value: CveAffectedVersionPairs) -> CveAffectedVersionPairs:
-    """Sort a list of (greaterOrEqual, lessThan) version pairs"""
-    return sorted(value, key=lambda x: [PackagingVersion(y) for y in x])
+def update_version_ranges_with_fixes(
+    ranges: abc.Iterable[cveutil.VersionRange[CPythonVersion]],
+    commit_shas: abc.Iterable[GitCommitSha],
+    cpython_repo: os.PathLike,
+) -> abc.Iterator[cveutil.VersionRange[CPythonVersion]]:
+    """Generate new affected version ranges ending at Git fix commits
 
+    Given commit SHAs with fixes for a CVE, this function maps those to
+    CPython releases, then generates a new set of version ranges based on
+    those. For example, a newly published CVE typically has:
 
-def get_git_tags_for_commit_sha(
-    cpython_repo: str, commit_sha: GitCommitSha
-) -> set[str]:
-    """Get all tags that the commit appears in."""
-    try:
-        commit_sha_in_tags = (
-            subprocess.check_output(
-                ["git", "tag", "--contains", commit_sha],
-                cwd=cpython_repo,
-                stderr=subprocess.DEVNULL,
-            )
-            .decode()
-            .strip()
-            .split()
-        )
-    except subprocess.CalledProcessError:
-        return set()
+      affected: 0 < 3.16.0a1
 
-    return {
-        git_tag
-        for git_tag in commit_sha_in_tags
-        if re.search(r"\Av[0-9]+\.[0-9]+\.", git_tag)
-    }
+    This function generates new ranges like:
 
+      affected: 0 < 3.13.13
+      affected: 3.14.0 < 3.14.10
+      affected: 3.15.0 < 3.15.5
+      …
 
-def get_all_git_tags(cpython_repo: str) -> set[str]:
-    """Get all version tags"""
-    try:
-        git_tags = (
-            subprocess.check_output(
-                ["git", "tag", "-l"],
-                cwd=cpython_repo,
-                stderr=subprocess.DEVNULL,
-            )
-            .decode()
-            .strip()
-            .split()
-        )
-    except subprocess.CalledProcessError:
-        return set()
-    return {
-        git_tag for git_tag in git_tags if re.search(r"\Av[0-9]+\.[0-9]+\.", git_tag)
-    }
-
-
-def create_cve_affected_versions_from_commit_shas(
-    commit_shas: typing.Iterable[GitCommitSha], cpython_repo: str
-) -> CveAffectedVersionPairs:
-    """Gets the list of affected versions of CPython"""
-
-    fixed_minor_versions: dict[str, PackagingVersion] = {}
-    affected_minor_versions: dict[str, set[PackagingVersion]] = {}
-    all_affected_versions: set[PackagingVersion] = set()
-    all_fixed_versions: set[PackagingVersion] = set()
-
-    affected_tags = get_all_git_tags(cpython_repo)
-    for commit_sha in commit_shas:
-        fixed_tags = get_git_tags_for_commit_sha(cpython_repo, commit_sha)
-        affected_tags -= fixed_tags
-
-        for fixed_tag in fixed_tags:
-            fixed_version = PackagingVersion(
-                re.search(r"\Av([0-9]+\.[0-9]+\.[0-9]+.*)\Z", fixed_tag).group(1)
-            )
-            all_fixed_versions.add(fixed_version)
-            minor_version = f"{fixed_version.major}.{fixed_version.minor}"
-
-            fixed_minor_versions.setdefault(minor_version, fixed_version)
-            if fixed_version < fixed_minor_versions[minor_version]:
-                fixed_minor_versions[minor_version] = fixed_version
-
-    for affected_tag in affected_tags:
-        affected_version = PackagingVersion(
-            re.search(r"\Av([0-9]+\.[0-9]+\.[0-9]+.*)\Z", affected_tag).group(1)
-        )
-        all_affected_versions.add(affected_version)
-        minor_version = f"{affected_version.major}.{affected_version.minor}"
-        affected_minor_versions.setdefault(minor_version, set()).add(affected_version)
-
-    # Create 'affected' tuples based on fixed versions.
-    cve_affected_versions = []
-    for affected_minor_version, affected_versions in affected_minor_versions.items():
-        if affected_minor_version in fixed_minor_versions:
-            fixed_version = fixed_minor_versions[affected_minor_version]
-            if fixed_version.is_prerelease:
-                earliest_affected_version = min(affected_versions)
-            else:
-                earliest_affected_version = min(
-                    v for v in affected_versions if not v.is_prerelease
-                )
-            cve_affected_versions.append(
-                (str(earliest_affected_version), str(fixed_version))
-            )
-
-    cve_affected_versions = sorted_version_tuples(cve_affected_versions)
-
-    # If there are affected versions beyond the newest
-    # fixed version then we need to extend the affected
-    # list out to include the newest version of Python.
-    if all_fixed_versions:
-        newest_fixed_version = max(all_fixed_versions)
-    else:
-        newest_fixed_version = PackagingVersion("0.0.0")
-    newer_affected_versions = {
-        v for v in all_affected_versions if v > newest_fixed_version
-    }
-    if newer_affected_versions:
-        cve_affected_versions.append(
-            (
-                str(min(newer_affected_versions)),
-                str(get_next_python_version(cpython_repo)),
-            )
-        )
-
-    # Replace the first tuple with ('0', fix-version)
-    if cve_affected_versions:
-        cve_affected_versions[0] = ("0", cve_affected_versions[0][1])
-
-    return cve_affected_versions
-
-
-def get_all_python_minor_versions(cpython_repo: str) -> set[str]:
-    minor_versions = set()
-    for git_tag in (
-        subprocess.check_output(
-            ["git", "tag", "--list"],
-            cwd=cpython_repo,
-            stderr=subprocess.DEVNULL,
-        )
-        .decode()
-        .strip()
-        .split()
-    ):
-        if not (match := re.search(r"\Av([0-9]+\.[0-9]+)\.", git_tag)):
-            continue
-        minor_versions.add(match.group(1))
-    return minor_versions
-
-
-def get_next_python_version(cpython_repo: str) -> PackagingVersion:
-    git_tags: list[PackagingVersion] = []
-    for git_tag in (
-        subprocess.check_output(
-            ["git", "tag", "--list"],
-            cwd=cpython_repo,
-            stderr=subprocess.DEVNULL,
-        )
-        .decode()
-        .strip()
-        .split()
-    ):
-        if not (match := re.search(r"\Av([0-9]+\.[0-9]+\.[0-9abrc]+)\Z", git_tag)):
-            continue
-        git_tags.append(PackagingVersion(match.group(1)))
-    version = sorted(git_tags)[-1]
-    if version.is_prerelease:
-        return PackagingVersion(f"{version.major}.{version.minor}.{version.micro}")
-    else:
-        return PackagingVersion(f"{version.major}.{version.minor}.{version.micro + 1}")
-
-
-_OLDEST_ACTIVE_PYTHON_RELEASE: PackagingVersion | None = None
-
-
-def get_oldest_active_python_release() -> PackagingVersion:
-    """Fetch the set of currently active Python releases. We don't
-    change information about inactive releases of Python from CVEs.
+    The function avoids losing information from the CVE: it does not change
+    any given range starts. It will raise ValueError if it thinks a
+    range's fix is *later* than what's already there. If it doesn't find a fix
+    for a given range, it will pass that through unchanged. In the case where
+    this script has previously updated a CVE and nothing has changed since,
+    it should generate a sequence that's equal to `ranges`.
     """
-    global _OLDEST_ACTIVE_PYTHON_RELEASE
-    if _OLDEST_ACTIVE_PYTHON_RELEASE is None:
-        http = urllib3.PoolManager()
-        resp = http.request("GET", "https://peps.python.org/api/python-releases.json")
-        if resp.status != 200:
-            raise RuntimeError("Error while fetching Python release status")
-        active_releases: set[PackagingVersion] = set()
-        for release_major_minor, release in resp.json()["metadata"].items():
-            if release["status"] == "end-of-life":
+    fixed_versions = sorted(
+        CPythonVersion.from_git(sha, cpython_repo) for sha in commit_shas
+    )
+    for vrange, fixver in itertools.zip_longest(ranges, fixed_versions):
+        if fixver is None:
+            # No more fixes - just yield the rest of the CVE ranges unchanged.
+            last_range = copy.copy(vrange)
+        elif vrange is None:
+            # We're synthesizing a new version range from a fix.
+            # Start from the feature version following the last fix.
+            try:
+                start = last_range.stop.next_feature_version()
+            except NameError:
+                # There is no last fix. Start from the very beginning.
+                start = CPythonVersion("0")
+            # If the fixed version is a prerelease, we can wind back to a1.
+            start = min(start, fixver.first_feature_version())
+            # If there was never a vulnerable release, there's no range to report.
+            if start == fixver:
                 continue
-            active_releases.add(PackagingVersion(release_major_minor))
-        _OLDEST_ACTIVE_PYTHON_RELEASE = min(active_releases)
-    return _OLDEST_ACTIVE_PYTHON_RELEASE
+            last_range = cveutil.VersionRange(start, fixver)
+        else:
+            last_range = vrange.narrow(stop=fixver)
+        yield last_range
 
 
 def get_published_cves_for_cpython(cve_api: CveApi) -> dict[str, CveRecord]:
@@ -292,52 +248,6 @@ def get_published_cves_for_cpython(cve_api: CveApi) -> dict[str, CveRecord]:
 
         cves[cve_id] = cve_record
     return cves
-
-
-def get_cve_affected_versions(cve_record: CveRecord) -> CveAffectedVersionPairs:
-    """We have two possible configuration of CVEs 'affected' field,
-    either all versions are affected or there are some unaffected versions.
-    """
-
-    # There must only be one 'affected' entry, CPython.
-    assert len(cve_record["containers"]["cna"]["affected"]) == 1
-
-    cve_affected = []
-    cve_versions = cve_record["containers"]["cna"]["affected"][0]["versions"]
-    cve_default_affected_status = cve_record["containers"]["cna"]["affected"][0][
-        "defaultStatus"
-    ]
-
-    # If the default status is 'affected' then we expect a single
-    # version range that includes all versions being affected.
-    if cve_default_affected_status == "affected":
-        assert len(cve_versions) == 1
-        assert cve_versions[0] == {}
-
-    # If the default status is 'unaffected' then we should
-    # expect version ranges to return back.
-    else:
-        assert cve_default_affected_status == "unaffected"
-        for cve_version in cve_versions:
-            assert cve_version["versionType"] == "python"
-            assert "version" in cve_version
-
-            if "lessThan" in cve_version:
-                less_than_version = cve_version["lessThan"]
-            else:
-                assert "lessThanOrEqual" in cve_version, repr(cve_record)
-                pkg_version = PackagingVersion(cve_version["lessThanOrEqual"])
-                if pkg_version.is_prerelease:
-                    less_than_version = f"{pkg_version.major}.{pkg_version.minor}.0"
-                else:
-                    pkg_version_micro = pkg_version.micro + 1
-                    less_than_version = (
-                        f"{pkg_version.major}.{pkg_version.minor}.{pkg_version_micro}"
-                    )
-
-            cve_affected.append((cve_version["version"], less_than_version))
-
-    return sorted_version_tuples(cve_affected)
 
 
 def get_cve_gh_issues_and_commit_shas(
@@ -436,62 +346,26 @@ def main(
             gh_commit_shas = cve_commit_shas
 
         # Create the expected affected versions and actual to compare.
-        expected_affected_versions = create_cve_affected_versions_from_commit_shas(
-            commit_shas=gh_commit_shas, cpython_repo=CPYTHON_REPO
+        cve_version_ranges = list(
+            cveutil.VersionRange.iter_from_cve(cve_record, vtype=CPythonVersion)
         )
-        actual_affected_versions = get_cve_affected_versions(cve_record)
-
-        # This means that there are no "fixed" versions released yet
-        # so we use the "latest" version as our upper bound.
-        if not expected_affected_versions:
-            latest_python_version = get_next_python_version(CPYTHON_REPO)
-            expected_affected_versions = [("0", str(latest_python_version))]
-
-        # If the minimum affected version isn't "0" we want
-        # to preserve that from the CVE, not from git commit data.
-        if (
-            expected_affected_versions
-            and actual_affected_versions
-            and actual_affected_versions[0][0] != "0"
-        ):
-            min_affected_version = PackagingVersion(actual_affected_versions[0][0])
-            expected_affected_versions = [
-                vers
-                for vers in expected_affected_versions
-                if all(PackagingVersion(v) < min_affected_version for v in vers)
-            ]
-            expected_affected_versions[0] = (
-                actual_affected_versions[0][0],
-                expected_affected_versions[0][1],
+        try:
+            expected_version_ranges = list(
+                update_version_ranges_with_fixes(
+                    cve_version_ranges, gh_commit_shas, CPYTHON_REPO
+                )
             )
-
-        # Update the CVE affected versions if there's a difference.
-        if (
-            actual_affected_versions != expected_affected_versions
-            and expected_affected_versions
-        ):
-            # Coherence check prior to setting affected versions on CVEs.
-            assert all(
-                PackagingVersion(lt) <= PackagingVersion(gt)
-                for lt, gt in expected_affected_versions
-            )
-            assert expected_affected_versions == sorted_version_tuples(
-                expected_affected_versions
-            )
-
+        except ValueError as err:
             print(
-                f"Updated affected versions of {cve_id} from "
-                f"{actual_affected_versions} to {expected_affected_versions}"
+                (
+                    "ERROR: failed to calculate new version ranges for {}:"
+                    " {} - will not update CVE"
+                ).format(cve_id, err)
             )
-            cve_record["containers"]["cna"]["affected"][0]["versions"] = [
-                {
-                    "version": lt_version,
-                    "lessThan": gt_version,
-                    "status": "affected",
-                    "versionType": "python",
-                }
-                for lt_version, gt_version in expected_affected_versions
-            ]
+            continue
+
+        if cve_version_ranges != expected_version_ranges:
+            cveutil.update_product_versions(cve_record, expected_version_ranges)
             updated_cve = True
 
         if updated_cve:
