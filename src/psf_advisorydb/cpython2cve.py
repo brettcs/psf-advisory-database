@@ -92,6 +92,10 @@ class CPythonVersion(PackagingVersion):
             first_release = cls.from_git_tag(desc_proc.stdout).next_release()
         return first_release
 
+    def feature_version(self) -> tuple[int, int]:
+        """Return this release's feature version as a 2-tuple"""
+        return self.release[:2]
+
     def first_feature_version(self) -> "CPythonVersion":
         """Return the first feature version for this CPython release
 
@@ -122,6 +126,22 @@ class CPythonVersion(PackagingVersion):
             release = (*featver, last + 1)
             pre = None
         return self.from_parts(release=release, pre=pre)
+
+
+def first_release_per_feature_version(
+    vseq: abc.Iterable[CPythonVersion],
+) -> abc.Iterator[CPythonVersion]:
+    """Limit CPython releases to the first per feature version
+
+    Given an iterable of CPython releases, this filters it to only yield the
+    earliest release per feature version.
+    """
+    last_feature_version = ()
+    for version in sorted(vseq):
+        this_feature_version = version.feature_version()
+        if this_feature_version != last_feature_version:
+            yield version
+            last_feature_version = this_feature_version
 
 
 def get_merged_commit_shas_for_issue(
@@ -206,7 +226,7 @@ def update_version_ranges_with_fixes(
     this script has previously updated a CVE and nothing has changed since,
     it should generate a sequence that's equal to `ranges`.
     """
-    fixed_versions = sorted(
+    fixed_versions = first_release_per_feature_version(
         CPythonVersion.from_git(sha, cpython_repo) for sha in commit_shas
     )
     for vrange, fixver in itertools.zip_longest(ranges, fixed_versions):

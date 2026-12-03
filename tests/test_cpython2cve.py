@@ -113,6 +113,56 @@ def test_cpython_version_from_git(commit_ish, exp_v):
     assert actual == cpython2cve.CPythonVersion(exp_v)
 
 
+@pytest.mark.parametrize(
+    "vstr,expected",
+    [
+        ("0", (0,)),
+        ("3.10", (3, 10)),
+        ("3.10.0a1", (3, 10)),
+        ("3.11.1b1", (3, 11)),
+        ("3.12.2rc2", (3, 12)),
+        ("3.13.0", (3, 13)),
+        ("3.14.4", (3, 14)),
+        ("3.15.10", (3, 15)),
+    ],
+)
+def test_cpython_feature_version(vstr, expected):
+    assert cpython2cve.CPythonVersion(vstr).feature_version() == expected
+
+
+@pytest.mark.parametrize(
+    "srclist,expected",
+    [
+        (["3.12.2", "3.10.0", "3.11.1"], ["3.10.0", "3.11.1", "3.12.2"]),
+        (["3.10.10", "3.11.11", "3.11.1", "3.10.0"], ["3.10.0", "3.11.1"]),
+        (["3.10.0rc1", "3.10.0", "3.10.0a1", "3.10.0b1"], ["3.10.0a1"]),
+        (["3.10.0", "3.10.1rc1", "3.11.3", "3.11.11"], ["3.10.0", "3.11.3"]),
+    ],
+)
+def test_first_release_per_feature_version(srclist, expected):
+    actual = [
+        str(v)
+        for v in cpython2cve.first_release_per_feature_version(
+            cpython2cve.CPythonVersion(vstr) for vstr in srclist
+        )
+    ]
+    assert actual == expected
+
+
+@pytest.fixture
+def cve_2026_3479():
+    """This CVE has multiple commits on main addressing it"""
+    repo = FakeGHRepo()
+    repo._add_pr(146122, "bcdf231946b1da8bdfbab4c05539bb0cc964a1c7")
+    repo._add_pr(148197, "cf59bf76470f3d75ad47d80ffb8ce76b64b5e943")
+    repo._add_pr(148206, "d786d59a8f7196bb630100a869f28ad13436b59c")
+    repo._add_pr(148205, "5af6ce3e7b643a30a02d22245c1e3f4a8bc0a1fe")
+    repo._add_issue(146121)
+    gh_api = FakeGithub._from_repo(repo)
+    cve_api = FakeCveApi._from_files("CVE-2026-3479")
+    return cve_api, gh_api
+
+
 @pytest.fixture
 def cve_2026_9669():
     repo = FakeGHRepo()
@@ -197,3 +247,22 @@ def test_cve_with_single_version_unchanged(cve_2026_119170):
     cpython2cve.main(cve_api, gh_api)
 
     assert cve_api._records["CVE-2026-119170"] == expected
+
+
+def test_cve_with_multiple_main_commits_unchanged(cve_2026_3479):
+    cve_api, gh_api = cve_2026_3479
+    expected = cve_api.show_cve_record("CVE-2026-3479")
+
+    cpython2cve.main(cve_api, gh_api)
+
+    assert cve_api._records["CVE-2026-3479"] == expected
+
+
+def test_cve_with_multiple_main_commits_does_not_dup_version(cve_2026_3479):
+    cve_api, gh_api = cve_2026_3479
+    expected = cve_api.show_cve_record("CVE-2026-3479")
+    set_affected_versions(cve_api._records["CVE-2026-3479"], "3.15.0", "0")
+
+    cpython2cve.main(cve_api, gh_api)
+
+    assert cve_api._records["CVE-2026-3479"] == expected
