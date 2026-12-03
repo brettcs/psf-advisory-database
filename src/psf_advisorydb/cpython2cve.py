@@ -377,10 +377,8 @@ def main(
             )
         except ValueError as err:
             print(
-                (
-                    "ERROR: failed to calculate new version ranges for {}:"
-                    " {} - will not update CVE"
-                ).format(cve_id, err)
+                f"ERROR: failed to calculate new version ranges for {cve_id}:"
+                f" {err} - will not update CVE"
             )
             continue
 
