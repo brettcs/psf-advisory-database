@@ -9,7 +9,7 @@ from pathlib import Path
 
 import urllib3
 
-from . import cveutil, osv_utils
+from . import cveutil, osv_utils, sentry
 
 
 def main(cve_api: "cvelib.cve_api.CveApi | None" = None):
@@ -149,4 +149,6 @@ def update_osv_from_cve(cve_id: str, cve_record: dict[str, typing.Any]) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    sentry.init_sentry()
+    with sentry.cron("psf-cna-sync-osv"):
+        main()

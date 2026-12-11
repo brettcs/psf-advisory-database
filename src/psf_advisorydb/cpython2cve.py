@@ -27,7 +27,7 @@ from github import Auth as GitHubAuth
 from github import Github
 from packaging.version import Version as PackagingVersion
 
-from . import cveutil
+from . import cveutil, sentry
 
 AffectedVersion: typing.TypeAlias = str
 CveAffectedVersionPair: typing.TypeAlias = tuple[AffectedVersion, AffectedVersion]
@@ -396,4 +396,6 @@ def main(
 
 
 if __name__ == "__main__":
-    main()
+    sentry.init_sentry()
+    with sentry.cron("psf-cna-sync-cve"):
+        main()
