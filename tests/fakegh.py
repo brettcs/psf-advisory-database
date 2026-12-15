@@ -57,5 +57,5 @@ class FakeGithub:
     def _from_repo(cls, repo: FakeGHRepo, name: str = "python/cpython"):
         return cls({name: repo})
 
-    def get_repo(self, full_name_or_id: str, lazy: bool = False):
+    def get_repo(self, full_name_or_id: str):
         return self._repos[full_name_or_id]

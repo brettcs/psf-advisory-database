@@ -40,10 +40,7 @@ def get_merged_commit_shas_for_issue(
     Gets a set of all git commit SHAs that have been merged for a given GitHub issue.
     This function relies on Bedevere's specific format for including referenced pull requests.
     """
-    gh_repo = gh_api.get_repo(
-        full_name_or_id="python/cpython",
-        lazy=True,  # Don't request the repo to avoid an API call.
-    )
+    gh_repo = gh_api.get_repo(full_name_or_id="python/cpython")
 
     # If the necessary metadata from bedevere isn't in
     # the issue then we give up. This metadata should always be there.
@@ -66,10 +63,7 @@ def get_merged_commit_shas_for_issue(
 
 
 def get_merged_commit_shas_for_pr(gh_api: Github, pr_number: int) -> str | None:
-    gh_repo = gh_api.get_repo(
-        full_name_or_id="python/cpython",
-        lazy=True,  # Don't request the repo to avoid an API call.
-    )
+    gh_repo = gh_api.get_repo(full_name_or_id="python/cpython")
 
     # Some git commit SHAs that aren't part of a vuln fix, instead
     # they're things like additional tests, etc. We want to ignore those to
@@ -390,7 +384,7 @@ def main(
     if cve_api is None:
         cve_api = cveutil.client_from_env()
     if gh_api is None:
-        gh_api = Github(auth=GitHubAuth.Token(os.environ["GH_API_TOKEN"]))
+        gh_api = Github(auth=GitHubAuth.Token(os.environ["GH_API_TOKEN"]), lazy=True)
 
     if DRY_RUN:
         print("Script is in dry-run mode, updates won't be persisted to CVE services.")
