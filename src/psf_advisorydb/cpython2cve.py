@@ -29,10 +29,6 @@ from packaging.version import Version as PackagingVersion
 
 from . import cveutil
 
-AffectedVersion: typing.TypeAlias = str
-CveAffectedVersionPair: typing.TypeAlias = tuple[AffectedVersion, AffectedVersion]
-CveAffectedVersionPairs: typing.TypeAlias = list[CveAffectedVersionPair]
-CveRecord: typing.TypeAlias = dict[str, typing.Any]
 GitCommitSha: typing.TypeAlias = str
 
 
@@ -252,7 +248,7 @@ def update_version_ranges_with_fixes(
         yield last_range
 
 
-def get_published_cves_for_cpython(cve_api: CveApi) -> dict[str, CveRecord]:
+def get_published_cves_for_cpython(cve_api: CveApi) -> dict[str, cveutil.JSONObject]:
     # Iterate over the list of published CVEs
     cves = {}
     for cve_ref in cve_api.list_cves(state="PUBLISHED"):
@@ -271,7 +267,7 @@ def get_published_cves_for_cpython(cve_api: CveApi) -> dict[str, CveRecord]:
 
 
 def get_cve_gh_issues_and_commit_shas(
-    cve_record: CveRecord,
+    cve_record: cveutil.JSONObject,
 ) -> tuple[list[int], set[GitCommitSha]]:
     # Only used for raising errors.
     cve_id = cve_record["cveMetadata"]["cveId"]
