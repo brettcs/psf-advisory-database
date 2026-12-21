@@ -225,6 +225,7 @@ def update_version_ranges_with_fixes(
     fixed_versions = first_release_per_feature_version(
         CPythonVersion.from_git(sha, cpython_repo) for sha in commit_shas
     )
+    last_range: cveutil.VersionRange[CPythonVersion] | None = None
     for vrange, fixver in itertools.zip_longest(vranges, fixed_versions):
         if fixver is None:
             # No more fixes - just yield the rest of the CVE ranges unchanged.
@@ -232,12 +233,11 @@ def update_version_ranges_with_fixes(
         elif vrange is None:
             # We're synthesizing a new version range from a fix.
             # Start from the feature version following the last fix.
-            try:
-                start = last_range.stop.next_feature_version()
-            except NameError:
-                # There is no `last_range` because this is our first time
-                # through the loop. Start at the very beginning.
+            if last_range is None:
+                # There is no last fix. Start at the very beginning.
                 start = CPythonVersion("0")
+            else:
+                start = last_range.stop.next_feature_version()
             # If the fixed version is a prerelease, we can wind back to a1.
             start = min(start, fixver.first_feature_version())
             # If there was never a vulnerable release, there's no range to report.
