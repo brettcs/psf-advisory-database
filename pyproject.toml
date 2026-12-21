@@ -12,6 +12,7 @@ dependencies = [
     "cvelib>=1.8.0",
     "packaging>=26.3",
     "pygithub>=2.10.0",
+    "sentry-sdk>=3.0",
     "urllib3>=2.8.0",
 ]
 
