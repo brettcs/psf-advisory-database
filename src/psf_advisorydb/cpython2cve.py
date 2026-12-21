@@ -32,8 +32,8 @@ from . import cveutil
 GitCommitSha: typing.TypeAlias = str
 
 
-def check_git(cmd: list[str]) -> subprocess.CompletedProcess:
-    """Run a Git subprocess and get output"""
+def check_pipe(cmd: list[str]) -> subprocess.CompletedProcess:
+    """Return a completed subprocess with its stdout"""
     return subprocess.run(cmd, check=True, encoding="utf-8", stdout=subprocess.PIPE)
 
 
@@ -63,7 +63,7 @@ class CPythonVersion(PackagingVersion):
         """Return the earliest release that includes a CPython Git commit"""
         if git_dir is None:
             git_dir = os.environ["CPYTHON_REPO"]
-        tag_proc = check_git(
+        tag_proc = check_pipe(
             ["git", "-C", str(git_dir), "tag", "--contains", commit_ish],
         )
         tags = tag_proc.stdout.splitlines()
@@ -73,7 +73,7 @@ class CPythonVersion(PackagingVersion):
         except ValueError:
             # This commit hasn't been in any release yet.
             # Find the last release and assume it will be in the next one.
-            desc_proc = check_git(
+            desc_proc = check_pipe(
                 [
                     "git",
                     "-C",
@@ -196,7 +196,7 @@ def get_merged_commit_shas_for_pr(gh_api: Github, pr_number: int) -> str | None:
 
 
 def update_version_ranges_with_fixes(
-    ranges: abc.Iterable[cveutil.VersionRange[CPythonVersion]],
+    vranges: abc.Iterable[cveutil.VersionRange[CPythonVersion]],
     commit_shas: abc.Iterable[GitCommitSha],
     cpython_repo: os.PathLike,
 ) -> abc.Iterator[cveutil.VersionRange[CPythonVersion]]:
@@ -225,7 +225,7 @@ def update_version_ranges_with_fixes(
     fixed_versions = first_release_per_feature_version(
         CPythonVersion.from_git(sha, cpython_repo) for sha in commit_shas
     )
-    for vrange, fixver in itertools.zip_longest(ranges, fixed_versions):
+    for vrange, fixver in itertools.zip_longest(vranges, fixed_versions):
         if fixver is None:
             # No more fixes - just yield the rest of the CVE ranges unchanged.
             last_range = copy.copy(vrange)
@@ -235,7 +235,8 @@ def update_version_ranges_with_fixes(
             try:
                 start = last_range.stop.next_feature_version()
             except NameError:
-                # There is no last fix. Start from the very beginning.
+                # There is no `last_range` because this is our first time
+                # through the loop. Start at the very beginning.
                 start = CPythonVersion("0")
             # If the fixed version is a prerelease, we can wind back to a1.
             start = min(start, fixver.first_feature_version())
