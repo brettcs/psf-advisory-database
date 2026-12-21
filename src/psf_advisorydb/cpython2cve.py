@@ -15,6 +15,7 @@ import copy
 import dataclasses
 import datetime
 import itertools
+import operator
 import os
 import re
 import subprocess
@@ -216,31 +217,27 @@ def update_version_ranges_with_fixes(
     this script has previously updated a CVE and nothing has changed since,
     it should generate a sequence that's equal to `ranges`.
     """
-    fixed_versions = first_release_per_feature_version(
-        CPythonVersion.from_git(sha, cpython_repo) for sha in commit_shas
+    vrange_queue = sorted(
+        vranges,
+        key=operator.attrgetter("start"),
+        reverse=True,
     )
-    last_range: cveutil.VersionRange[CPythonVersion] | None = None
-    for vrange, fixver in itertools.zip_longest(vranges, fixed_versions):
-        if fixver is None:
-            # No more fixes - just yield the rest of the CVE ranges unchanged.
-            last_range = copy.copy(vrange)
-        elif vrange is None:
-            # We're synthesizing a new version range from a fix.
-            # Start from the feature version following the last fix.
-            if last_range is None:
-                # There is no last fix. Start at the very beginning.
-                start = CPythonVersion("0")
-            else:
-                start = last_range.stop.next_feature_version()
+    next_synth_start = CPythonVersion("0")
+    for fixver in first_release_per_feature_version(
+        CPythonVersion.from_git(sha, cpython_repo) for sha in commit_shas
+    ):
+        if vrange_queue and vrange_queue[-1].start < fixver:
+            yield vrange_queue.pop().narrow(stop=fixver)
+        else:
             # If the fixed version is a prerelease, we can wind back to a1.
-            start = min(start, fixver.first_feature_version())
+            start = min(next_synth_start, fixver.first_feature_version())
             # If there was never a vulnerable release, there's no range to report.
             if start == fixver:
                 continue
-            last_range = cveutil.VersionRange(start, fixver)
-        else:
-            last_range = vrange.narrow(stop=fixver)
-        yield last_range
+            yield cveutil.VersionRange(start, fixver)
+        next_synth_start = fixver.next_feature_version()
+    # No more fixes - just yield any remaining CVE ranges unchanged.
+    yield from reversed(vrange_queue)
 
 
 def get_published_cves_for_cpython(cve_api: CveApi) -> dict[str, cveutil.JSONObject]:

@@ -190,6 +190,21 @@ def cve_2026_119170():
     return cve_api, gh_api
 
 
+@pytest.fixture
+def cve_2026_124249():
+    """This CVE already has multiple version ranges but more to add from Git"""
+    repo = FakeGHRepo()
+    repo._add_pr(161570, "8eb3d2c1c41ca7ce628554413981c1eb763a1494")
+    repo._add_pr(161579, "4e9d037f1cfc8e29efcb1f67bc668e06ff2b6643")
+    repo._add_pr(161580, "ac1d49f4fbb33941475c5aa3cb663ab39d64cb73")
+    repo._add_pr(161581, "56d893d8d44b75f2bd70d41d4a943346247d4603")
+    repo._add_pr(161582, "c43d8adf46d7a73d9d8d4a671aa8d3f15467aca4")
+    repo._add_issue(161569)
+    gh_api = FakeGithub._from_repo(repo)
+    cve_api = FakeCveApi._from_files("CVE-2026-124249")
+    return cve_api, gh_api
+
+
 def set_affected_versions(
     cve_record: JSONObject, less_than: str, version: str = "0"
 ) -> None:
@@ -266,3 +281,45 @@ def test_cve_with_multiple_main_commits_does_not_dup_version(cve_2026_3479):
     cpython2cve.main(cve_api, gh_api)
 
     assert cve_api._records["CVE-2026-3479"] == expected
+
+
+def test_cve_with_new_backports_updated(cve_2026_124249):
+    cve_api, gh_api = cve_2026_124249
+
+    cpython2cve.main(cve_api, gh_api)
+
+    tools = cve_api._records["CVE-2026-124249"]["containers"]["cna"]["affected"]
+    assert tools
+    for tool in tools:
+        assert tool["versions"] == [
+            {
+                "status": "affected",
+                "version": "0",
+                "lessThan": "3.12.17",
+                "versionType": "python",
+            },
+            {
+                "status": "affected",
+                "version": "3.13.0",
+                "lessThan": "3.13.19",
+                "versionType": "python",
+            },
+            {
+                "status": "affected",
+                "version": "3.14.0",
+                "lessThan": "3.14.11",
+                "versionType": "python",
+            },
+            {
+                "status": "affected",
+                "version": "3.15.0",
+                "lessThan": "3.15.3",
+                "versionType": "python",
+            },
+            {
+                "status": "affected",
+                "version": "3.16.0a1",
+                "lessThan": "3.16.0a2",
+                "versionType": "python",
+            },
+        ]
