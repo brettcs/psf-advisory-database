@@ -33,6 +33,19 @@ from . import cveutil, sentry
 GitCommitSha: typing.TypeAlias = str
 
 
+# Some git commit SHAs that aren't part of a vuln fix, instead
+# they're things like additional tests, documentation, commits that got
+# reverted, etc. We want to ignore those to
+# avoid giving a "fixed" version that's beyond where the actual fix is.
+IGNORED_COMMIT_SHAS = frozenset(
+    [
+        "10e9bb13b8dcaa414645b9bd10718d8f7179e82b",
+        "458e7134a5af7f86aee9d21b51cf499b41aa4420",
+        "e1f3590f155c6d66007e958c98c9d69316551993",
+    ]
+)
+
+
 def check_pipe(cmd: list[str]) -> subprocess.CompletedProcess:
     """Return a completed subprocess with its stdout"""
     return subprocess.run(cmd, check=True, encoding="utf-8", stdout=subprocess.PIPE)
@@ -173,18 +186,11 @@ def get_merged_commit_shas_for_issue(
 def get_merged_commit_shas_for_pr(gh_api: Github, pr_number: int) -> str | None:
     gh_repo = gh_api.get_repo(full_name_or_id="python/cpython")
 
-    # Some git commit SHAs that aren't part of a vuln fix, instead
-    # they're things like additional tests, etc. We want to ignore those to
-    # avoid giving a "fixed" version that's beyond where the actual fix is.
-    ignored_commit_shas = {
-        "10e9bb13b8dcaa414645b9bd10718d8f7179e82b",
-    }
-
     gh_pr = gh_repo.get_pull(pr_number)
     if (
         gh_pr.merged
         and gh_pr.merge_commit_sha
-        and gh_pr.merge_commit_sha not in ignored_commit_shas
+        and gh_pr.merge_commit_sha not in IGNORED_COMMIT_SHAS
     ):
         return gh_pr.merge_commit_sha
     return None
