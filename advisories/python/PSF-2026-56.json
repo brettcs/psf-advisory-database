@@ -1,17 +1,18 @@
 {
   "schema_version": "1.5.0",
-  "id": "PSF-0000-CVE-2026-19552",
+  "id": "PSF-2026-56",
+  "published": "2026-11-09T14:15:31.799Z",
+  "modified": "2026-12-21T15:47:08.398Z",
   "aliases": [
     "CVE-2026-19552"
   ],
-  "published": "2026-11-09T14:15:31.799Z",
-  "modified": "2026-12-21T15:47:08.398Z",
   "details": "When ca_certs parameter was supplied to ssl.get_server_certificate() function, the identity of the certificate is not checked.",
   "affected": [
     {
       "ranges": [
         {
           "type": "GIT",
+          "repo": "https://github.com/python/cpython",
           "events": [
             {
               "introduced": "0"
@@ -25,8 +26,7 @@
             {
               "fixed": "e71fc0b3e4b3c65630396a0dab7ca347ccb6ef62"
             }
-          ],
-          "repo": "https://github.com/python/cpython"
+          ]
         }
       ]
     }

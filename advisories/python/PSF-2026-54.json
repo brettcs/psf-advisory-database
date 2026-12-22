@@ -1,17 +1,18 @@
 {
   "schema_version": "1.5.0",
-  "id": "PSF-0000-CVE-2026-147483",
+  "id": "PSF-2026-54",
+  "published": "2026-12-11T14:47:39.899Z",
+  "modified": "2026-12-21T15:48:39.154Z",
   "aliases": [
     "CVE-2026-147483"
   ],
-  "published": "2026-12-11T14:47:39.899Z",
-  "modified": "2026-12-21T15:48:39.154Z",
   "details": "When http.client parsed a server response with multiple Content-Length headers, it arbitrarily chose one to accept. This could enable response splitting attacks if the client is behind a proxy or similarly deployed.",
   "affected": [
     {
       "ranges": [
         {
           "type": "GIT",
+          "repo": "https://github.com/python/cpython",
           "events": [
             {
               "introduced": "0"
@@ -25,8 +26,7 @@
             {
               "fixed": "095a8c223edea836e093e11c96bbc324a8e73ad8"
             }
-          ],
-          "repo": "https://github.com/python/cpython"
+          ]
         }
       ]
     }
