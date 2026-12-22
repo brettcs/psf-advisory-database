@@ -7,6 +7,7 @@ import pytest
 from packaging.version import Version
 
 from psf_advisorydb import cpython2cve
+from psf_advisorydb.cpython2cve import CPythonVersion as CPyVer
 
 from .fakecve import FakeCveApi, JSONObject
 from .fakegh import FakeGHRepo, FakeGithub
@@ -41,8 +42,8 @@ def cpython_repo(pytestconfig, tmp_path_factory):
     ],
 )
 def test_cpython_version_next_release(start_v, exp_v):
-    actual = cpython2cve.CPythonVersion(start_v).next_release()
-    assert actual == cpython2cve.CPythonVersion(exp_v)
+    actual = CPyVer(start_v).next_release()
+    assert actual == CPyVer(exp_v)
 
 
 @pytest.mark.parametrize(
@@ -56,8 +57,8 @@ def test_cpython_version_next_release(start_v, exp_v):
     ],
 )
 def test_cpython_version_next_feature_version(start_v, exp_v):
-    actual = cpython2cve.CPythonVersion(start_v).next_feature_version()
-    assert actual == cpython2cve.CPythonVersion(exp_v)
+    actual = CPyVer(start_v).next_feature_version()
+    assert actual == CPyVer(exp_v)
 
 
 @pytest.mark.parametrize(
@@ -74,8 +75,8 @@ def test_cpython_version_next_feature_version(start_v, exp_v):
     ],
 )
 def test_cpython_version_first_feature_version(start_v, exp_v):
-    actual = cpython2cve.CPythonVersion(start_v).first_feature_version()
-    assert actual == cpython2cve.CPythonVersion(exp_v)
+    actual = CPyVer(start_v).first_feature_version()
+    assert actual == CPyVer(exp_v)
 
 
 @pytest.mark.parametrize(
@@ -91,7 +92,7 @@ def test_cpython_version_first_feature_version(start_v, exp_v):
 )
 def test_cpython_version_from_git_tag(prefix, vstr, prestr, suffix):
     expected = None if vstr.count(".") < 2 else Version(vstr + prestr)
-    actual = cpython2cve.CPythonVersion.from_git_tag(prefix + vstr + prestr + suffix)
+    actual = CPyVer.from_git_tag(prefix + vstr + prestr + suffix)
     assert actual == expected
 
 
@@ -109,8 +110,8 @@ def test_cpython_version_from_git_tag(prefix, vstr, prestr, suffix):
     ],
 )
 def test_cpython_version_from_git(commit_ish, exp_v):
-    actual = cpython2cve.CPythonVersion.from_git(commit_ish)
-    assert actual == cpython2cve.CPythonVersion(exp_v)
+    actual = CPyVer.from_git(commit_ish)
+    assert actual == CPyVer(exp_v)
 
 
 @pytest.mark.parametrize(
@@ -127,7 +128,7 @@ def test_cpython_version_from_git(commit_ish, exp_v):
     ],
 )
 def test_cpython_feature_version(vstr, expected):
-    assert cpython2cve.CPythonVersion(vstr).feature_version() == expected
+    assert CPyVer(vstr).feature_version() == expected
 
 
 @pytest.mark.parametrize(
@@ -143,7 +144,7 @@ def test_first_release_per_feature_version(srclist, expected):
     actual = [
         str(v)
         for v in cpython2cve.first_release_per_feature_version(
-            cpython2cve.CPythonVersion(vstr) for vstr in srclist
+            CPyVer(vstr) for vstr in srclist
         )
     ]
     assert actual == expected
