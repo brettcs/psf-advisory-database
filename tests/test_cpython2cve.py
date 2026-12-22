@@ -2,12 +2,14 @@ import copy
 import itertools
 import os
 import subprocess
+from unittest import mock
 
 import pytest
 from packaging.version import Version
 
 from psf_advisorydb import cpython2cve
 from psf_advisorydb.cpython2cve import CPythonVersion as CPyVer
+from psf_advisorydb.cveutil import VersionRange
 
 from .fakecve import FakeCveApi, JSONObject
 from .fakegh import FakeGHRepo, FakeGithub
@@ -148,6 +150,138 @@ def test_first_release_per_feature_version(srclist, expected):
         )
     ]
     assert actual == expected
+
+
+@pytest.fixture
+def mock_fixed_versions(monkeypatch):
+    patch = mock.Mock(
+        spec=cpython2cve.first_release_per_feature_version,
+        return_value=(),
+    )
+    monkeypatch.setattr(
+        "psf_advisorydb.cpython2cve.first_release_per_feature_version", patch
+    )
+    return patch
+
+
+@pytest.mark.parametrize(
+    "beginning,cve_range_pairs",
+    list(
+        itertools.product(
+            ["0", "3.0.0", "3.5.1"],
+            [
+                # In these tuples, None means "use beginning"
+                # Base case - fill in everything
+                [],
+                [(None, "3.10.0")],
+                # Fill in older backports
+                [(None, "3.8.2"), ("3.9.0", "3.9.1")],
+                # Fill in newer backports
+                [(None, "3.5.5"), ("3.6.0", "3.6.4")],
+                # Fill in both edges
+                [("3.6.0", "3.6.4"), ("3.7.0", "3.7.3")],
+                [("3.7.0", "3.7.3"), ("3.8.0", "3.8.2")],
+                # Fill in middle
+                [(None, "3.5.5"), ("3.6.0", "3.9.1")],
+                # Fill in gaps
+                [(None, "3.5.5"), ("3.6.0", "3.7.3"), ("3.8.0", "3.9.1")],
+                [("3.6.0", "3.6.4"), ("3.8.0", "3.8.2")],
+            ],
+        )
+    ),
+)
+def test_update_version_ranges_full_range(
+    beginning,
+    cve_range_pairs,
+    mock_fixed_versions,
+):
+    if beginning != "0" and (not cve_range_pairs or cve_range_pairs[0][0] is not None):
+        # Doesn't make sense to test this pairing - when the function sees
+        # the 3.5.5 fix, it can only use 0 as the start of the new range.
+        return
+    expected = [
+        VersionRange(CPyVer(beginning), CPyVer("3.5.5")),
+        VersionRange(CPyVer("3.6.0"), CPyVer("3.6.4")),
+        VersionRange(CPyVer("3.7.0"), CPyVer("3.7.3")),
+        VersionRange(CPyVer("3.8.0"), CPyVer("3.8.2")),
+        VersionRange(CPyVer("3.9.0"), CPyVer("3.9.1")),
+    ]
+    mock_fixed_versions.return_value = [vrange.stop for vrange in expected]
+    cve_vranges = [
+        VersionRange(CPyVer(start or beginning), CPyVer(stop))
+        for start, stop in cve_range_pairs
+    ]
+
+    actual = cpython2cve.update_version_ranges_with_fixes(
+        cve_vranges,
+        (),
+        os.environ["CPYTHON_REPO"],
+    )
+
+    assert list(actual) == expected
+
+
+@pytest.mark.parametrize(
+    "beginning,ending",
+    list(
+        itertools.product(
+            ["0", "3.4.1", "3.6.0", "3.8.0"], ["3.5.5", "3.7.3", "3.9.1", "3.10.0"]
+        )
+    ),
+)
+def test_update_version_ranges_wide_ranges(
+    beginning,
+    ending,
+    mock_fixed_versions,
+):
+    try:
+        cve_vrange = VersionRange(CPyVer(beginning), CPyVer(ending))
+    except ValueError:
+        # start > stop - doesn't make sense to test this case
+        return
+    first_patch_ver = CPyVer("3.5.5")
+    if cve_vrange.start < first_patch_ver:
+        beginning_ver = cve_vrange.start
+    else:
+        beginning_ver = CPyVer("0")
+    expected = [
+        VersionRange(beginning_ver, first_patch_ver),
+        VersionRange(CPyVer("3.6.0"), CPyVer("3.7.3")),
+        VersionRange(CPyVer("3.8.0"), CPyVer("3.9.1")),
+    ]
+    mock_fixed_versions.return_value = [vrange.stop for vrange in expected]
+
+    actual = cpython2cve.update_version_ranges_with_fixes(
+        [cve_vrange],
+        (),
+        os.environ["CPYTHON_REPO"],
+    )
+
+    assert list(actual) == expected
+
+
+@pytest.mark.parametrize(
+    "beginning,suffix",
+    list(itertools.product(["0", "3.0.1", "3.5.0"], ["a3", "b2", "rc1"])),
+)
+def test_update_version_ranges_with_prerelease(
+    beginning,
+    suffix,
+    mock_fixed_versions,
+):
+    expected = [
+        VersionRange(CPyVer(beginning), CPyVer("3.8.2")),
+        VersionRange(CPyVer("3.9.0a1"), CPyVer("3.9.0" + suffix)),
+    ]
+    mock_fixed_versions.return_value = [vrange.stop for vrange in expected]
+
+    actual = cpython2cve.update_version_ranges_with_fixes(
+        [VersionRange(CPyVer(beginning), CPyVer("3.9.0"))],
+        (),
+        os.environ["CPYTHON_REPO"],
+    )
+
+    assert list(actual) == expected
 
 
 @pytest.fixture
