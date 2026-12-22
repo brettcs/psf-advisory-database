@@ -2,7 +2,7 @@
   "schema_version": "1.5.0",
   "id": "PSF-2026-42",
   "published": "2026-09-29T17:46:01.811Z",
-  "modified": "2026-10-26T00:36:23.425Z",
+  "modified": "2026-12-10T00:27:36.767Z",
   "aliases": [
     "CVE-2026-12345"
   ],
@@ -36,6 +36,21 @@
             },
             {
               "fixed": "c39b52d00b42200aaadff679e2fe3f1006d57c58"
+            },
+            {
+              "fixed": "aa17c688d2c160969f2c8963f4454cdd139808e7"
+            },
+            {
+              "fixed": "8fa0152f7dbd65b6341a7b00a56227127dc2ec99"
+            },
+            {
+              "fixed": "ac0487e42060a39ce648e40f0a63e37391b2d816"
+            },
+            {
+              "fixed": "e82a65ade532d4204e9c507e462dbcce8815fb93"
+            },
+            {
+              "fixed": "5b3dd2a4e0b8bf5e998dca62d12db78877c21f57"
             }
           ],
           "repo": "https://github.com/python/cpython"
@@ -79,6 +94,26 @@
     {
       "type": "FIX",
       "url": "https://github.com/python/cpython/commit/c39b52d00b42200aaadff679e2fe3f1006d57c58"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/aa17c688d2c160969f2c8963f4454cdd139808e7"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/8fa0152f7dbd65b6341a7b00a56227127dc2ec99"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/ac0487e42060a39ce648e40f0a63e37391b2d816"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/e82a65ade532d4204e9c507e462dbcce8815fb93"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/5b3dd2a4e0b8bf5e998dca62d12db78877c21f57"
     }
   ],
   "database_specific": {

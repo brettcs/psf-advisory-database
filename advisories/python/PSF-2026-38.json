@@ -2,7 +2,7 @@
   "schema_version": "1.5.0",
   "id": "PSF-2026-38",
   "published": "2026-08-19T15:24:08.616Z",
-  "modified": "2026-08-19T15:24:08.616Z",
+  "modified": "2026-12-22T00:22:58.439Z",
   "aliases": [
     "CVE-2026-19672"
   ],
@@ -12,12 +12,33 @@
       "ranges": [
         {
           "type": "GIT",
-          "repo": "https://github.com/python/cpython",
           "events": [
             {
               "introduced": "0"
+            },
+            {
+              "fixed": "038a0915fdbb872f8064c37e67e527a8a7c5236c"
+            },
+            {
+              "fixed": "16dea1e887ec7dfbed735beedd476b21dcc91a79"
+            },
+            {
+              "fixed": "5aa989c62506e9bfc3e7b6dc500348cfd01e3d84"
+            },
+            {
+              "fixed": "97688346ada2df3e5b9c279348862c3d64ab0823"
+            },
+            {
+              "fixed": "a5bfd964c71de4e8dfec59d28060bff1402baa21"
+            },
+            {
+              "fixed": "c7979f3a819011a3222bd16e671264b1e34282cb"
+            },
+            {
+              "fixed": "fc32a709ee8b8134afa59d48fa29e6d4c26ebdd9"
             }
-          ]
+          ],
+          "repo": "https://github.com/python/cpython"
         }
       ]
     }
@@ -29,11 +50,39 @@
     },
     {
       "type": "REPORT",
-      "url": "https://github.com/python/cpython/pull/156000"
+      "url": "https://github.com/python/cpython/issues/155999"
     },
     {
       "type": "ADVISORY",
       "url": "https://mail.python.org/archives/list/security-announce@python.org/thread/J2WT2ALRWEXQJOB3C7Q2HYWUXP3CINWO/"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/038a0915fdbb872f8064c37e67e527a8a7c5236c"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/16dea1e887ec7dfbed735beedd476b21dcc91a79"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/5aa989c62506e9bfc3e7b6dc500348cfd01e3d84"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/97688346ada2df3e5b9c279348862c3d64ab0823"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/a5bfd964c71de4e8dfec59d28060bff1402baa21"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/c7979f3a819011a3222bd16e671264b1e34282cb"
+    },
+    {
+      "type": "FIX",
+      "url": "https://github.com/python/cpython/commit/fc32a709ee8b8134afa59d48fa29e6d4c26ebdd9"
     }
   ],
   "database_specific": {
